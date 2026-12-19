@@ -71,11 +71,12 @@ For a pattern with a literal in it, on one thread, it takes less than
 ripgrep's time on t-lang's tree, and 1.1 to 1.8 times it on Linux's: t-libs'
 `regex` looks for the literals every match holds eight bytes at a time, with
 no regular expression run, and tgrep searches only the lines it finds one
-in. A pattern with none, as the last of each table, steps `regex`'s Pike VM
-through every byte where a match can start, 11 to 25 times ripgrep's time:
-a lazy DFA is next for that, on t-lang's backlog. On twelve threads, Linux's
-tree takes it 1.5 to 1.8 times ripgrep's time, with twice the CPU of one
-thread: its threads wait for work by spinning.
+in. A pattern with none, as the last of each table, is run as `regex`'s
+lazy DFA, a look into a table for each byte: less than ripgrep's time on
+t-lang's tree and 1.04 times it on Linux's, where the Pike VM it ran before
+took 11 to 25. On twelve threads, Linux's tree takes it 1.1 to 1.8 times
+ripgrep's time, with up to 2.6 times the CPU of one thread: its threads
+wait for work by spinning.
 
 Built with `--release` by `t` 0.144.0 (clang 18), beside ripgrep 14.1.0 and
 GNU grep 3.11, on a Threadripper PRO 3975WX, the files in memory: seconds,
@@ -83,34 +84,35 @@ best of 3 or 5, by `bench/run.py`, all three searching every file and
 printing the same lines (in the last, ripgrep's `\s` is Unicode's, so its
 counts differ in a few files; tgrep's are GNU grep's).
 
-t-lang's tree (4,088 files, 14 MB):
+t-lang's tree (4,091 files, 14 MB):
 
 | pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
 |---|---:|---:|---:|---:|---:|
-| `-c 'fn [a-z_]+\('` | 0.045 | 0.064 | 0.051 | 0.013 | 0.016 |
-| `-c Checker` | 0.032 | 0.036 | 0.040 | 0.010 | 0.010 |
-| `-c -i checker` | 0.034 | 0.040 | 0.041 | 0.010 | 0.011 |
-| `-c 'Refine\|Checker\|Walk'` | 0.034 | 0.038 | 0.044 | 0.010 | 0.010 |
-| `-c -v e` | 0.049 | 0.077 | 0.046 | 0.013 | 0.017 |
-| `'fn '`, 17,246 lines | 0.037 | 0.066 | 0.052 | 0.022 | 0.017 |
-| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 0.65 | 0.060 | 0.070 | 0.15 | 0.012 |
+| `-c 'fn [a-z_]+\('` | 0.036 | 0.065 | 0.052 | 0.013 | 0.016 |
+| `-c Checker` | 0.031 | 0.036 | 0.040 | 0.010 | 0.010 |
+| `-c -i checker` | 0.033 | 0.039 | 0.041 | 0.011 | 0.011 |
+| `-c 'Refine\|Checker\|Walk'` | 0.034 | 0.038 | 0.043 | 0.010 | 0.010 |
+| `-c -v e` | 0.047 | 0.079 | 0.046 | 0.011 | 0.017 |
+| `'fn '`, 17,249 lines | 0.037 | 0.067 | 0.052 | 0.022 | 0.016 |
+| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 0.057 | 0.062 | 0.071 | 0.013 | 0.013 |
 
 Linux 6.12 (86,618 files, 1.6 GB):
 
 | pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
 |---|---:|---:|---:|---:|---:|
 | `-c PM_RESUME` | 0.97 | 0.85 | 1.14 | 0.17 | 0.11 |
-| `-c -i pm_resume` | 1.34 | 0.94 | 1.47 | 0.18 | 0.12 |
-| `-c '[A-Z]+_RESUME'` | 0.98 | 0.87 | 1.18 | 0.16 | 0.11 |
-| `-c 'ERR_SYS\|PME_TURN_OFF\|LINK_REQ_RST\|CFG_BME_EVT'` | 1.72 | 0.94 | 1.96 | 0.22 | 0.12 |
-| `'static int'`, 225,511 lines | 1.27 | 1.16 | 1.18 | 0.27 | 0.15 |
-| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 87.2 | 3.43 | 4.57 | 12.8 | 0.36 |
+| `-c -i pm_resume` | 1.35 | 0.93 | 1.46 | 0.19 | 0.12 |
+| `-c '[A-Z]+_RESUME'` | 0.97 | 0.86 | 1.18 | 0.16 | 0.11 |
+| `-c 'ERR_SYS\|PME_TURN_OFF\|LINK_REQ_RST\|CFG_BME_EVT'` | 1.72 | 0.94 | 1.98 | 0.21 | 0.12 |
+| `'static int'`, 225,511 lines | 1.26 | 1.16 | 1.19 | 0.27 | 0.15 |
+| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 3.54 | 3.42 | 4.57 | 0.37 | 0.34 |
 
 The walk is quick: `-l '^'`, which reads the start of each file, takes 0.029
-s on t-lang's tree, where GNU grep takes 0.032 and ripgrep 0.061, and 0.69 on
+s on t-lang's tree, where GNU grep takes 0.032 and ripgrep 0.062, and 0.68 on
 Linux's, where they take 0.72 and 1.63. Before `regex` looked for literals,
 tgrep took 6 to 115 times ripgrep's time on one thread: 0.37 s for `-c
-Checker`, and 107 for the alternation on Linux's tree.
+Checker`, and 107 for the alternation on Linux's tree; before its lazy DFA,
+87 for the pattern of classes.
 
 ## Building it
 

@@ -1,5 +1,5 @@
 libraries = ["alloc", "std"]
 
 [dependencies]
-regex = { git = "https://github.com/lkurcak/t-libs", rev = "c409c94bfb8799484a01c9d57ffb7601a404cdc8", subdirectory = "regex" }
-memchr = { git = "https://github.com/lkurcak/t-libs", rev = "c409c94bfb8799484a01c9d57ffb7601a404cdc8", subdirectory = "memchr" }
+regex = { git = "https://github.com/lkurcak/t-libs", rev = "92d55e0987bced1214e1cc161ca33c29c6b47440", subdirectory = "regex" }
+memchr = { git = "https://github.com/lkurcak/t-libs", rev = "92d55e0987bced1214e1cc161ca33c29c6b47440", subdirectory = "memchr" }
