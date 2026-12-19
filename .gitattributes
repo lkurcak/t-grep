@@ -1,0 +1,2 @@
+# The tests' files are bytes, kept as they are: `\r\n`s, a 0 byte, Latin-1.
+tests/** -text

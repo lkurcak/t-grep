@@ -1,0 +1,225 @@
+What tgrep prints of `tests/tree`, a directory of files made for it. Each
+line of a file that the pattern matches, after the file's path, in the order
+of the paths' bytes, a directory's files where its name is.
+
+  $ tgrep apple tests/tree
+  tests/tree/a.txt:An apple a day.
+  tests/tree/a.txt:A pineapple is no apple.
+  tests/tree/b.md:The apple of my eye.
+  tests/tree/b.md:apple_pie and apple-pie
+  tests/tree/crlf.txt:apple
+  tests/tree/keep.log:a kept apple
+  tests/tree/latin1.txt:caf� apple
+  tests/tree/noeol.txt:last apple
+  tests/tree/sub/c.txt:apple
+  tests/tree/sub/deep/c2.txt:deep apple
+
+It leaves out what the tree's `.gitignore` files say to: `*.log` but
+`keep.log`, and `ignored/`, in `tests/tree/.gitignore`; `sub/c2.txt`, but
+not `sub/deep/c2.txt`, as `tests/tree/sub/.gitignore` says `/c2.txt`, from
+its own directory. And a file or a directory whose name starts with a dot,
+`.hidden.txt`, and a file with a 0 byte in it, `bin.dat`, which is binary.
+`--no-ignore` and `--hidden` put those back, but the binary file.
+
+  $ tgrep --no-ignore apple tests/tree
+  tests/tree/a.txt:An apple a day.
+  tests/tree/a.txt:A pineapple is no apple.
+  tests/tree/b.md:The apple of my eye.
+  tests/tree/b.md:apple_pie and apple-pie
+  tests/tree/crlf.txt:apple
+  tests/tree/ignored/e.txt:an ignored apple
+  tests/tree/keep.log:a kept apple
+  tests/tree/latin1.txt:caf� apple
+  tests/tree/noeol.txt:last apple
+  tests/tree/sub/c.txt:apple
+  tests/tree/sub/c2.txt:an apple
+  tests/tree/sub/deep/c2.txt:deep apple
+  tests/tree/x.log:a logged apple
+  $ tgrep --hidden apple tests/tree
+  tests/tree/.hidden.txt:a hidden apple
+  tests/tree/a.txt:An apple a day.
+  tests/tree/a.txt:A pineapple is no apple.
+  tests/tree/b.md:The apple of my eye.
+  tests/tree/b.md:apple_pie and apple-pie
+  tests/tree/crlf.txt:apple
+  tests/tree/keep.log:a kept apple
+  tests/tree/latin1.txt:caf� apple
+  tests/tree/noeol.txt:last apple
+  tests/tree/sub/c.txt:apple
+  tests/tree/sub/deep/c2.txt:deep apple
+
+A line ends at a `\n`, and the last needn't have one; a `\r` before it is
+the line's, and printed. A line that isn't UTF-8 is printed as it is, which
+a transcript shows with a `U+FFFD`.
+
+  $ tgrep last tests/tree/noeol.txt
+  last apple
+  $ tgrep -c '\r$' tests/tree/crlf.txt
+  2
+  $ tgrep caf tests/tree/latin1.txt
+  caf� apple
+
+One file is searched whatever a `.gitignore` says, and its lines have no
+path before them.
+
+  $ tgrep apple tests/tree/x.log
+  a logged apple
+
+With no path, it searches the directory it's in, and writes the paths from
+it.
+
+  $ tgrep -l 'fn main\('
+  main.t
+
+The options: `-i`, ASCII's letters in either case; `-v`, the lines that
+don't match; `-w`, matches with no letter, digit or `_` just before or after
+them, so not `pineapple` nor `apple_pie`, but `apple-pie`; `-c`, how many
+lines of each file; `-l`, the files with a line; `-n`, line numbers.
+
+  $ tgrep -i 'apples?' tests/tree/a.txt
+  An apple a day.
+  A pineapple is no apple.
+  Apples, APPLES!
+  $ tgrep -v apple tests/tree/a.txt tests/tree/sub/c.txt
+  tests/tree/a.txt:Apples, APPLES!
+  tests/tree/a.txt:No fruit here.
+  tests/tree/sub/c.txt:banana
+  tests/tree/sub/c.txt:cherry
+  $ tgrep -w --color always apple tests/tree/a.txt tests/tree/b.md
+  [35mtests/tree/a.txt[0m:An [1;31mapple[0m a day.
+  [35mtests/tree/a.txt[0m:A pineapple is no [1;31mapple[0m.
+  [35mtests/tree/b.md[0m:The [1;31mapple[0m of my eye.
+  [35mtests/tree/b.md[0m:apple_pie and [1;31mapple[0m-pie
+  $ tgrep -c apple tests/tree
+  tests/tree/a.txt:2
+  tests/tree/b.md:2
+  tests/tree/crlf.txt:1
+  tests/tree/keep.log:1
+  tests/tree/latin1.txt:1
+  tests/tree/noeol.txt:1
+  tests/tree/sub/c.txt:1
+  tests/tree/sub/deep/c2.txt:1
+  $ tgrep -l cherry tests/tree
+  tests/tree/sub/c.txt
+  tests/tree/sub/deep/d.txt
+  $ tgrep -vc apple tests/tree/a.txt
+  2
+  $ tgrep -n 'apple|cherry' tests/tree/sub
+  tests/tree/sub/c.txt:1:apple
+  tests/tree/sub/c.txt:3:cherry
+  tests/tree/sub/deep/c2.txt:1:deep apple
+  tests/tree/sub/deep/d.txt:1:deep cherry
+  $ tgrep -in --no-line-number apples tests/tree/a.txt
+  Apples, APPLES!
+  $ tgrep -N -n -- -pie tests/tree/b.md
+  4:apple_pie and apple-pie
+
+Colors, as on a terminal: the path, the line's number and each match.
+
+  $ tgrep --color always -n 'p+' tests/tree/a.txt tests/tree/sub/c.txt
+  [35mtests/tree/a.txt[0m:[32m1[0m:An a[1;31mpp[0mle a day.
+  [35mtests/tree/a.txt[0m:[32m2[0m:A [1;31mp[0minea[1;31mpp[0mle is no a[1;31mpp[0mle.
+  [35mtests/tree/a.txt[0m:[32m3[0m:A[1;31mpp[0mles, APPLES!
+  [35mtests/tree/sub/c.txt[0m:[32m1[0m:a[1;31mpp[0mle
+
+A file bigger than the buffer, 64 KiB, is read a piece at a time, with a
+line across two pieces searched whole, as line 4443 of `lines.txt` is, from
+byte 65,523 to 65,537; and a line longer than the buffer makes it bigger.
+
+  $ tgrep -n '^(1|4443|4700) ' tests/big/lines.txt
+  1:1 is a line
+  4443:4443 is a line
+  4700:4700 is a line
+  $ tgrep -c needle tests/big/long.txt
+  2
+  $ tgrep -n '^needle' tests/big/long.txt
+  2:needle
+
+However many threads search, what's printed is the same, in the same order.
+
+  $ tgrep -j1 -c e tests/tree
+  tests/tree/a.txt:4
+  tests/tree/b.md:3
+  tests/tree/crlf.txt:1
+  tests/tree/keep.log:1
+  tests/tree/latin1.txt:1
+  tests/tree/noeol.txt:1
+  tests/tree/sub/c.txt:2
+  tests/tree/sub/deep/c2.txt:1
+  tests/tree/sub/deep/d.txt:1
+  $ tgrep -j 3 -c e tests/tree
+  tests/tree/a.txt:4
+  tests/tree/b.md:3
+  tests/tree/crlf.txt:1
+  tests/tree/keep.log:1
+  tests/tree/latin1.txt:1
+  tests/tree/noeol.txt:1
+  tests/tree/sub/c.txt:2
+  tests/tree/sub/deep/c2.txt:1
+  tests/tree/sub/deep/d.txt:1
+  $ tgrep --threads=16 -c e tests/tree
+  tests/tree/a.txt:4
+  tests/tree/b.md:3
+  tests/tree/crlf.txt:1
+  tests/tree/keep.log:1
+  tests/tree/latin1.txt:1
+  tests/tree/noeol.txt:1
+  tests/tree/sub/c.txt:2
+  tests/tree/sub/deep/c2.txt:1
+  tests/tree/sub/deep/d.txt:1
+
+It ends with 0 if it found a line, 1 if it found none, and 2 if something
+failed, a path that isn't there among them, which it says in its place.
+
+  $ tgrep durian tests/tree
+  [1]
+  $ tgrep cherry tests/tree/sub/c.txt tests/tree/missing tests/tree/sub/deep
+  tests/tree/sub/c.txt:cherry
+  tgrep: tests/tree/missing: not found (os error 2)
+  tests/tree/sub/deep/d.txt:deep cherry
+  [2]
+  $ tgrep 'apple(' tests/tree
+  tgrep: the pattern: a `(` with no `)` at byte 5
+  [2]
+  $ tgrep
+  tgrep: no pattern
+  usage: tgrep [OPTIONS] PATTERN [PATH...]; tgrep --help says more
+  [2]
+  $ tgrep -x apple
+  tgrep: no option `-x`
+  usage: tgrep [OPTIONS] PATTERN [PATH...]; tgrep --help says more
+  [2]
+  $ tgrep --color sometimes apple
+  tgrep: `--color` is auto, always or never, not `sometimes`
+  usage: tgrep [OPTIONS] PATTERN [PATH...]; tgrep --help says more
+  [2]
+  $ tgrep -j0 apple
+  tgrep: `--threads` is a number above 0, not `0`
+  usage: tgrep [OPTIONS] PATTERN [PATH...]; tgrep --help says more
+  [2]
+  $ tgrep --help
+  usage: tgrep [OPTIONS] PATTERN [PATH...]
+  
+  Prints the lines of the files under each PATH that PATTERN, a regular
+  expression, matches: of the directory it's in, if there's no PATH. It looks
+  in directories and what's in them, but not what a .gitignore of theirs
+  leaves out, nor files and directories whose names start with a dot, nor
+  files with a 0 byte in them. It ends with 0 if it found a line, 1 if it
+  found none, and 2 if something failed.
+  
+    -i, --ignore-case      ASCII's letters match in either case
+    -v, --invert-match     the lines that don't match
+    -w, --word-regexp      matches with no letter, digit or _ just before
+                           or after them
+    -c, --count            how many lines of each file, not the lines
+    -l, --files-with-matches
+                           the files with a line, not the lines
+    -n, --line-number      each line's number (on a terminal, by default)
+    -N, --no-line-number   no line numbers
+        --color WHEN       color matches and paths: auto (on a terminal),
+                           always or never
+        --hidden           files and directories whose names start with .
+        --no-ignore        what .gitignore files leave out too
+    -j, --threads N        search on N threads (by default, as many as the
+                           machine runs at once, up to 12)
+    -h, --help             this
