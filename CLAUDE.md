@@ -7,8 +7,8 @@ backlog).
 Like tcalc, t-libs, t-life and the others, part of its purpose is to find out
 what using T is like, here for walking directories, a regex library (t-libs'
 `regex`) and threads on a shared queue. Its backlog is t-lang's: what's next
-for it, its speed beside ripgrep's, is in t-lang's `BACKLOG.md` and
-`backlog/regex-speed.md`, not here.
+for it, its speed beside ripgrep's too, is in t-lang's `BACKLOG.md`, not
+here.
 
 - `main.t` is the program's root: the command line's options, the threads,
   the status it ends with. Modules: `args` (the command line, `--help`'s

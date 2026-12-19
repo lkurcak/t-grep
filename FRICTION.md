@@ -143,7 +143,7 @@ comes once a program needs to: this is the first that might.
 - **A parameter named as a function** — by design, as in Rust: `fn
   glob(glob: &[u8], ..)` can't call itself.
 
-## Speed — works with a literal, a gap without
+## Speed — works
 
 Timed beside ripgrep and GNU grep (the README's "Speed", by
 `bench/run.py`). On one thread it took 6 to 115 times ripgrep's time:
@@ -153,7 +153,11 @@ for the literals every match holds, eight bytes at a time with t-libs'
 `memchr` (0.06 ns a byte in plain T, with no vector instructions), and
 tgrep searches a buffer at a time, running the VM only on a line that
 `Regex::candidate` points to: less than ripgrep's time on t-lang's tree,
-and 1.1 to 1.8 times it on Linux's, every line the same. What's left:
+and 1.1 to 1.8 times it on Linux's, every line the same. And `regex` runs
+a pattern as a lazy DFA, as ripgrep does, a look into a table for each
+byte: `[A-Za-z0-9_]{5}\s+…`, which has no literal, took 87 s on Linux's
+tree on one thread, and takes 3.5, where ripgrep takes 3.4 and GNU grep
+4.6. What's left:
 
 - With a literal, the walk and reading the files: 0.69 s of Linux's 0.97
   for `-c PM_RESUME` (ripgrep 0.85); and a needle whose rarest bytes are
@@ -162,11 +166,8 @@ and 1.1 to 1.8 times it on Linux's, every line the same. What's left:
   to 1.7 s: ripgrep's Teddy looks for a few bytes of each literal at once,
   with vector instructions. Looking for two places at once, eight bytes at
   a time, was tried and was slower.
-- Without one, `[A-Za-z0-9_]{5}\s+…`, the VM still steps through each byte
-  a match can start at: 87 s on Linux's tree on one thread, where ripgrep
-  takes 3.4 with its lazy DFA. That's next, in `regex`.
-- Twelve threads take twice one thread's CPU for a literal, 2.3 s where one
-  takes 0.97, spinning as they wait ("No way to wait but spinning"). A
-  pattern with a literal no longer makes the VM's lists at each line, which
+- Twelve threads take two and a half times one thread's CPU for a literal,
+  2.5 s where one takes 0.97, spinning as they wait ("No way to wait but
+  spinning"). A search no longer makes the VM's lists at each line, which
   put glibc's `malloc` to sleep on its locks: the alternation spent 6 to 10
   s in the kernel in `drivers/net` on 12 threads, and now runs no VM.
