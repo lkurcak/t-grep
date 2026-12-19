@@ -65,6 +65,39 @@ for each of its command lines, on `tests/tree`, which `t test` checks.
 - Lines are printed `path:number:line`, without ripgrep's headings on a
   terminal, and with no context (`-A`, `-B`, `-C`).
 
+## Speed
+
+It's slow: on one thread, 6 to 115 times ripgrep's time. t-libs' `regex`
+runs a Pike VM through every byte of every line, where ripgrep skips to a
+literal, and searches each line apart, where ripgrep searches a buffer of
+lines at once. Making it fast is next, on t-lang's backlog.
+
+Built with `--release` by `t` 0.144.0 (clang 18), beside ripgrep 14.1.0 and
+GNU grep 3.11, on a Threadripper PRO 3975WX, the files in memory: seconds,
+best of 3, by `bench/run.py`, all three searching every file and printing
+the same lines.
+
+t-lang's tree (4,088 files, 14 MB):
+
+| pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
+|---|---:|---:|---:|---:|---:|
+| `-c 'fn [a-z_]+\('` | 0.38 | 0.064 | 0.052 | 0.076 | 0.015 |
+| `-c Checker` | 0.37 | 0.036 | 0.040 | 0.074 | 0.011 |
+| `-c -i checker` | 0.41 | 0.039 | 0.041 | 0.080 | 0.012 |
+| `-c 'Refine\|Checker\|Walk'` | 0.80 | 0.037 | 0.043 | 0.17 | 0.011 |
+
+Linux 6.12 (86,618 files, 1.6 GB):
+
+| pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
+|---|---:|---:|---:|---:|---:|
+| `-c PM_RESUME` | 36.3 | 0.85 | 1.14 | 3.2 | 0.11 |
+| `-c '[A-Z]+_RESUME'` | 42.2 | 0.86 | 1.17 | 3.7 | 0.11 |
+| `-c 'ERR_SYS\|PME_TURN_OFF\|LINK_REQ_RST\|CFG_BME_EVT'` | 107.4 | 0.93 | 1.96 | 27.0 | 0.12 |
+| `'static int'`, 225,511 lines | 34.9 | 1.15 | 1.18 | 3.1 | 0.15 |
+
+The walk isn't what's slow: `-l '^'`, which reads the start of each file,
+takes 0.031 s on t-lang's tree, where GNU grep takes 0.032 and ripgrep 0.061.
+
 ## Building it
 
 `t build --release -o tgrep main.t`, with a `t` as new as the one

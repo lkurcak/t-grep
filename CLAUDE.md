@@ -2,12 +2,13 @@
 
 `tgrep`, a grep of T's, written in T, the language at `~/repos/tooling/t-lang`
 (GitHub: lkurcak/t-lang): the owner's test of whether T is ready for a real
-program, after coreutils-like ones and t-aoc26 (t-lang's `backlog/grep.md`).
+program, after coreutils-like ones and t-aoc26 (a grep of T's, on t-lang's
+backlog).
 Like tcalc, t-libs, t-life and the others, part of its purpose is to find out
 what using T is like, here for walking directories, a regex library (t-libs'
 `regex`) and threads on a shared queue. Its backlog is t-lang's: what's next
-for it, the timing beside ripgrep and GNU grep, is in t-lang's `BACKLOG.md`
-and `backlog/grep.md`, not here.
+for it, its speed beside ripgrep's, is in t-lang's `BACKLOG.md` and
+`backlog/regex-speed.md`, not here.
 
 - `main.t` is the program's root: the command line's options, the threads,
   the status it ends with. Modules: `args` (the command line, `--help`'s
@@ -34,6 +35,11 @@ and `backlog/grep.md`, not here.
   keep it true. To compare, run both on a tree with `rg --no-heading
   --color never ARGS < /dev/null` (ripgrep reads its input when it isn't a
   terminal) and compare the lines sorted.
+- Its speed is the README's "Speed": `bench/run.py` times it beside ripgrep
+  and GNU grep on a tree, all three on the same files, and says whether each
+  printed what ripgrep did. A change to how it searches, or a new `regex`,
+  is timed with it on t-lang's tree and Linux's, and the README's tables
+  follow; build it with `--release` first.
 - CI pins a `t` release (`t-version` + `t-sha256` in .github/workflows/t.yml,
   which calls forge's shared t-ci.yml); forge bumps it after each t-lang
   release. t-libs is a git dependency pinned by `rev` in `t.toml`.
