@@ -26,8 +26,8 @@ glob and an argument is proved. What it took:
 - The buffer (`search.t`) is a `List<u8>` read into from `end` on, with
   `start <= end <= buf.len()` as the loop's two invariants. `make_room`
   moves what's kept to the start, or doubles the list, and `ensures
-  self.buf.len() >= old(self.buf.len())`; `find` gives an index `i <
-  s.len() && i >= from`, and the lines are `buf.slice(start..nl)`. Three
+  self.buf.len() >= old(self.buf.len())`; `memchr::find` gives an index `i
+  < s.len() && i >= from`, and the lines are `buf.slice(start..nl)`. Three
   rounds of the checker, each a fact it asked for by name.
 - The globs of `.gitignore` (`ignore.t`) are matched by recursion on slices,
   through `first` and `last`, which give `Option<(u8, &[u8])>` from
@@ -86,10 +86,11 @@ on `tests/tree` interpreted.
 
 ## The interpreter, on a regex — unsure
 
-`-c e` of `tests/big/lines.txt`, 8,000 lines in 79 KB, takes 45 s in the
+`-c e` of `tests/big/lines.txt`, 8,000 lines in 79 KB, took 45 s in the
 interpreter: a Pike VM steps through each byte of the haystack, in every
-thread of the program. The runs on `tests/big`, which test reading a file
-bigger than the buffer, are compiled only.
+thread of the program. Now that `regex` looks for literals first, the
+transcript's runs on `tests/big`, which test reading a file bigger than the
+buffer, take 10 to 20 s each there, and are still compiled only.
 
 ## `-w` wants half a word boundary, or captures — gap
 
@@ -142,32 +143,30 @@ comes once a program needs to: this is the first that might.
 - **A parameter named as a function** — by design, as in Rust: `fn
   glob(glob: &[u8], ..)` can't call itself.
 
-## Speed — gap, `regex`'s more than T's
+## Speed — works with a literal, a gap without
 
 Timed beside ripgrep and GNU grep (the README's "Speed", by
-`bench/run.py`): on one thread, 6 to 22 times ripgrep's time on t-lang's
-tree and 27 to 115 on Linux's, every line the same. Where it goes:
+`bench/run.py`). On one thread it took 6 to 115 times ripgrep's time:
+`regex`'s Pike VM stepped through each byte of each line, 22 to 25 ns a
+byte, twice what the same VM ported to Rust takes. Now `regex` looks first
+for the literals every match holds, eight bytes at a time with t-libs'
+`memchr` (0.06 ns a byte in plain T, with no vector instructions), and
+tgrep searches a buffer at a time, running the VM only on a line that
+`Regex::candidate` points to: less than ripgrep's time on t-lang's tree,
+and 1.1 to 1.8 times it on Linux's, every line the same. What's left:
 
-- Nearly all of it is `regex`'s Pike VM, which adds a thread at every byte
-  and steps them all: 28 million `List::push`es for 14 MB. Reading the files
-  and splitting them into lines is 0.03 s of t-lang's 0.35.
-- The same VM, ported to Rust line for line, takes 11 ns a byte; here it
-  takes 22 to 25. `List::push` and `Threads::add` stay calls in T's C, and
-  clang told to inline more takes 0.35 s to 0.26.
-- ripgrep skips to a literal and searches a buffer of lines at once. A skip
-  to the byte a match starts with, 15 lines in a copy of `regex`'s `vm.t`,
-  checked as written and took t-lang's tree from 0.37 s to 0.06, against
-  ripgrep's 0.036, and Linux's from 36 s to 4.8, against 0.85: what's left
-  there is a search started at each of its 39.6 million lines, about 75 ns
-  each.
-- Twelve threads take its time down 5 times on t-lang's tree, 11 on Linux's,
-  with little spinning: 38.6 s of CPU where one thread took 36.6. But an
-  alternation, whose lists of threads grow longer, goes only 4 times as
-  fast on 12, using 3 times the CPU: glibc's `malloc`, which T's compiled
-  programs call, puts the threads to sleep on its locks, 6 to 10 s in the
-  kernel for `drivers/net` where one thread spends 0.05. With mimalloc
-  preloaded it spends 0.05 s there. `regex` makes those lists anew at every
-  search, every line, as its `Cache` can't keep them ("A list's refinement,
-  once it's empty" in t-libs' log).
-
-What's next is t-lang's `backlog/regex-speed.md`.
+- With a literal, the walk and reading the files: 0.69 s of Linux's 0.97
+  for `-c PM_RESUME` (ripgrep 0.85); and a needle whose rarest bytes are
+  common in the files. The alternation's is `_` or `K`, one byte in 25 of
+  Linux's C, and finding each, then looking at four needles there, takes it
+  to 1.7 s: ripgrep's Teddy looks for a few bytes of each literal at once,
+  with vector instructions. Looking for two places at once, eight bytes at
+  a time, was tried and was slower.
+- Without one, `[A-Za-z0-9_]{5}\s+…`, the VM still steps through each byte
+  a match can start at: 87 s on Linux's tree on one thread, where ripgrep
+  takes 3.4 with its lazy DFA. That's next, in `regex`.
+- Twelve threads take twice one thread's CPU for a literal, 2.3 s where one
+  takes 0.97, spinning as they wait ("No way to wait but spinning"). A
+  pattern with a literal no longer makes the VM's lists at each line, which
+  put glibc's `malloc` to sleep on its locks: the alternation spent 6 to 10
+  s in the kernel in `drivers/net` on 12 threads, and now runs no VM.

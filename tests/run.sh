@@ -23,7 +23,7 @@ t test --deny-warnings main.t
 # The runs on tests/tree again, in the interpreter, which checks as it goes
 # what the checker proved, and runs the threads by turns: the compiled
 # program must print just what it does. Not tests/big's, nor those of the
-# whole directory, which reach them: its regex there takes a minute a run.
+# whole directory, which reach them: its search there takes 10 to 20 s a run.
 t test --interp main.t tests/tree
 
 t build -o tests/tgrep main.t

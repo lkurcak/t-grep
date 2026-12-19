@@ -67,36 +67,50 @@ for each of its command lines, on `tests/tree`, which `t test` checks.
 
 ## Speed
 
-It's slow: on one thread, 6 to 115 times ripgrep's time. t-libs' `regex`
-runs a Pike VM through every byte of every line, where ripgrep skips to a
-literal, and searches each line apart, where ripgrep searches a buffer of
-lines at once. Making it fast is next, on t-lang's backlog.
+For a pattern with a literal in it, on one thread, it takes less than
+ripgrep's time on t-lang's tree, and 1.1 to 1.8 times it on Linux's: t-libs'
+`regex` looks for the literals every match holds eight bytes at a time, with
+no regular expression run, and tgrep searches only the lines it finds one
+in. A pattern with none, as the last of each table, steps `regex`'s Pike VM
+through every byte where a match can start, 11 to 25 times ripgrep's time:
+a lazy DFA is next for that, on t-lang's backlog. On twelve threads, Linux's
+tree takes it 1.5 to 1.8 times ripgrep's time, with twice the CPU of one
+thread: its threads wait for work by spinning.
 
 Built with `--release` by `t` 0.144.0 (clang 18), beside ripgrep 14.1.0 and
 GNU grep 3.11, on a Threadripper PRO 3975WX, the files in memory: seconds,
-best of 3, by `bench/run.py`, all three searching every file and printing
-the same lines.
+best of 3 or 5, by `bench/run.py`, all three searching every file and
+printing the same lines (in the last, ripgrep's `\s` is Unicode's, so its
+counts differ in a few files; tgrep's are GNU grep's).
 
 t-lang's tree (4,088 files, 14 MB):
 
 | pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
 |---|---:|---:|---:|---:|---:|
-| `-c 'fn [a-z_]+\('` | 0.38 | 0.064 | 0.052 | 0.076 | 0.015 |
-| `-c Checker` | 0.37 | 0.036 | 0.040 | 0.074 | 0.011 |
-| `-c -i checker` | 0.41 | 0.039 | 0.041 | 0.080 | 0.012 |
-| `-c 'Refine\|Checker\|Walk'` | 0.80 | 0.037 | 0.043 | 0.17 | 0.011 |
+| `-c 'fn [a-z_]+\('` | 0.045 | 0.064 | 0.051 | 0.013 | 0.016 |
+| `-c Checker` | 0.032 | 0.036 | 0.040 | 0.010 | 0.010 |
+| `-c -i checker` | 0.034 | 0.040 | 0.041 | 0.010 | 0.011 |
+| `-c 'Refine\|Checker\|Walk'` | 0.034 | 0.038 | 0.044 | 0.010 | 0.010 |
+| `-c -v e` | 0.049 | 0.077 | 0.046 | 0.013 | 0.017 |
+| `'fn '`, 17,246 lines | 0.037 | 0.066 | 0.052 | 0.022 | 0.017 |
+| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 0.65 | 0.060 | 0.070 | 0.15 | 0.012 |
 
 Linux 6.12 (86,618 files, 1.6 GB):
 
 | pattern | tgrep | ripgrep | GNU grep | tgrep -j12 | ripgrep -j12 |
 |---|---:|---:|---:|---:|---:|
-| `-c PM_RESUME` | 36.3 | 0.85 | 1.14 | 3.2 | 0.11 |
-| `-c '[A-Z]+_RESUME'` | 42.2 | 0.86 | 1.17 | 3.7 | 0.11 |
-| `-c 'ERR_SYS\|PME_TURN_OFF\|LINK_REQ_RST\|CFG_BME_EVT'` | 107.4 | 0.93 | 1.96 | 27.0 | 0.12 |
-| `'static int'`, 225,511 lines | 34.9 | 1.15 | 1.18 | 3.1 | 0.15 |
+| `-c PM_RESUME` | 0.97 | 0.85 | 1.14 | 0.17 | 0.11 |
+| `-c -i pm_resume` | 1.34 | 0.94 | 1.47 | 0.18 | 0.12 |
+| `-c '[A-Z]+_RESUME'` | 0.98 | 0.87 | 1.18 | 0.16 | 0.11 |
+| `-c 'ERR_SYS\|PME_TURN_OFF\|LINK_REQ_RST\|CFG_BME_EVT'` | 1.72 | 0.94 | 1.96 | 0.22 | 0.12 |
+| `'static int'`, 225,511 lines | 1.27 | 1.16 | 1.18 | 0.27 | 0.15 |
+| `-c '[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}\s+[A-Za-z0-9_]{5}'` | 87.2 | 3.43 | 4.57 | 12.8 | 0.36 |
 
-The walk isn't what's slow: `-l '^'`, which reads the start of each file,
-takes 0.031 s on t-lang's tree, where GNU grep takes 0.032 and ripgrep 0.061.
+The walk is quick: `-l '^'`, which reads the start of each file, takes 0.029
+s on t-lang's tree, where GNU grep takes 0.032 and ripgrep 0.061, and 0.69 on
+Linux's, where they take 0.72 and 1.63. Before `regex` looked for literals,
+tgrep took 6 to 115 times ripgrep's time on one thread: 0.37 s for `-c
+Checker`, and 107 for the alternation on Linux's tree.
 
 ## Building it
 
