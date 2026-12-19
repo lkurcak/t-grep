@@ -1,7 +1,10 @@
 //! Searching one file, a buffer at a time.
 //!
-//! A file is read into a buffer, a piece at a time, and each line in it is
-//! searched once its `\n` is there, or the file has ended. What's left of a
+//! A file is read into a buffer, a piece at a time, and the lines whose
+//! `\n` is in it are searched together, or the last once the file has
+//! ended. `regex` says where in them a match can first be, by a literal
+//! every match holds, which it finds without running its VM, and that
+//! line alone is searched; the lines before it have none. What's left of a
 //! line at the end of the buffer is moved to its start before the next
 //! piece is read after it, and a line longer than the buffer makes it
 //! twice as long. A file with a 0 byte in it is binary, and nothing of it
@@ -104,8 +107,8 @@ impl Searcher {
             if n == 0 {
                 // The last line, with no `\n` after it.
                 if start < end {
-                    let line = self.buf.slice(start..end);
-                    let _ = search_line(&mut self.cache, re, how, path, line, &mut lines, out);
+                    let hay = self.buf.slice(0..end);
+                    let _ = lines_of(&mut self.cache, re, how, path, hay, start, &mut lines, out);
                 }
                 break;
             }
@@ -114,28 +117,20 @@ impl Searcher {
                 // `read` gave more than there was room for.
                 _ => return Err(Error::new(ErrorKind::Other)),
             };
-            if self.buf.slice(end..read).contains(&0u8) {
+            if memchr::find(self.buf.slice(0..read), end, 0).is_some() {
                 out.clear();
                 return Ok(Outcome::Binary);
             }
-            let mut from = end;
+            let from = end;
             end = read;
-            let mut done = false;
-            while let Some(nl) = find(self.buf.slice(0..end), from, b'\n')
-                invariant start <= from
-                invariant from <= end
-                invariant end <= self.buf.len()
-            {
-                let line = self.buf.slice(start..nl);
-                if search_line(&mut self.cache, re, how, path, line, &mut lines, out) {
-                    done = true;
+            // The lines that end in what was read: up to its last `\n`.
+            if let Some(nl) = memchr::rfind(self.buf.slice(from..end), end - from, b'\n') {
+                let last = from + nl;
+                let hay = self.buf.slice(0..last + 1);
+                if lines_of(&mut self.cache, re, how, path, hay, start, &mut lines, out) {
                     break;
                 }
-                start = nl + 1;
-                from = start;
-            }
-            if done {
-                break;
+                start = last + 1;
             }
         }
         if how.count && !how.list && lines.selected > 0 {
@@ -178,20 +173,91 @@ impl Searcher {
     }
 }
 
+/// Searches the lines of `hay` from `from` on, each up to a `\n`, or the
+/// end of `hay` for the last if there's no `\n` there, of the file at
+/// `path`, putting what it prints in `out`: `true` once there's no need
+/// to search more. Each is searched only if `regex` says a match can be
+/// in it: those before that are known to have none.
+fn lines_of(
+    cache: &mut Cache,
+    re: &Regex,
+    how: How,
+    path: &str,
+    hay: &[u8],
+    from: usize,
+    lines: &mut Lines,
+    out: &mut List<u8>,
+) -> bool with alloc {
+    // Whether the lines with no match are counted, for the numbers of
+    // those after them.
+    let numbered = how.numbers && !how.count && !how.list;
+    let mut pos = from;
+    while pos < hay.len() {
+        let found = re.candidate(hay, pos);
+        // The line it's in starts after the last `\n` before it.
+        let start: { s: usize | s <= hay.len() } = match found {
+            Some(c) => match memchr::rfind(hay, c, b'\n') {
+                Some(nl) if nl >= pos => nl + 1,
+                _ => pos,
+            },
+            None => hay.len(),
+        };
+        if how.invert {
+            // The lines before it, which have no match, so each is printed.
+            let before = hay.slice(0..start);
+            while pos < start invariant start <= hay.len() {
+                let end = match memchr::find(before, pos, b'\n') {
+                    Some(nl) => nl,
+                    None => start,
+                };
+                if search_line(cache, re, how, path, hay.slice(pos..end), false, lines, out) {
+                    return true;
+                }
+                pos = if end < start { end + 1 } else { start };
+            }
+        } else if numbered && pos <= start {
+            // The lines before it, which have no match, only counted: each
+            // ends at a `\n`, but for the file's last, whose number is
+            // never wanted.
+            let n = memchr::count(hay.slice(pos..start), b'\n');
+            lines.number = core::num::saturating_add(lines.number, n as u64);
+        }
+        let Some(c) = found else { return false };
+        if start >= hay.len() || c < start {
+            return false;
+        }
+        let end = match memchr::find(hay, c, b'\n') {
+            Some(nl) => nl,
+            None => hay.len(),
+        };
+        if search_line(cache, re, how, path, hay.slice(start..end), true, lines, out) {
+            return true;
+        }
+        if end >= hay.len() {
+            return false;
+        }
+        pos = end + 1;
+    }
+    false
+}
+
 /// Searches `line`, the next of the file at `path`, putting what it
 /// prints in `out`: `true` once there's no need to search more, as for
-/// `-l` once a line is found.
+/// `-l` once a line is found. If not `maybe`, it's known to have no match.
 fn search_line(
     cache: &mut Cache,
     re: &Regex,
     how: How,
     path: &str,
     line: &[u8],
+    maybe: bool,
     lines: &mut Lines,
     out: &mut List<u8>,
 ) -> bool with alloc {
     lines.number = core::num::saturating_add(lines.number, 1);
-    let matched = if how.word {
+    let matched = if !maybe {
+        false
+    } else if how.word {
         next(cache, re, line, 0, true).is_some()
     } else {
         cache.is_match(re, line)
@@ -311,18 +377,6 @@ fn colored(out: &mut List<u8>, on: bool, color: &[u8], text: &[u8]) with alloc {
     }
 }
 
-/// Where `b` first is in `s` from `from` on, if it is.
-fn find(s: &[u8], from: usize, b: u8) -> Option<{ i: usize | i < s.len() && i >= from }> with {} {
-    let mut i = from;
-    while i < s.len() invariant i >= from {
-        if s[i] == b {
-            return Some(i);
-        }
-        i = i + 1;
-    }
-    None
-}
-
 /// Moves `s[from..to]` to the start of `s`.
 fn shift(s: &mut [u8], from: usize, to: { t: usize | t >= from && t <= s.len() }) with {} {
     let mut i: usize = 0;
@@ -336,14 +390,6 @@ fn shift(s: &mut [u8], from: usize, to: { t: usize | t >= from && t <= s.len() }
 fn words() {
     assert(is_word(b'a') && is_word(b'Z') && is_word(b'5') && is_word(b'_'));
     assert(!is_word(b' ') && !is_word(b'-') && !is_word(0xC3u8));
-}
-
-#[test]
-fn finds() {
-    let s = b"ab\ncd\n";
-    assert_eq(&find(s, 0, b'\n'), &Some(2));
-    assert_eq(&find(s, 3, b'\n'), &Some(5));
-    assert_eq(&find(s, 6, b'\n'), &None);
 }
 
 #[test]

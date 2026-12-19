@@ -16,7 +16,8 @@ for it, its speed beside ripgrep's, is in t-lang's `BACKLOG.md` and
   hidden names left out), `ignore` (a `.gitignore`'s globs), `pool` (the
   queue of files, the threads' loop, and the `Printer`, which prints each
   file's lines in the walk's order), `search` (one file, a buffer at a time,
-  its lines, colors).
+  its lines, colors: `regex`'s `candidate` says which line to search,
+  and the lines before it are skipped).
 - Nothing in it panics: `#![warn(implicit_panics)]` with `--deny-warnings`.
   Keep it so; a test may `#[allow(implicit_panics)]`.
 - What it prints is the same however many threads search: each file's
@@ -42,7 +43,8 @@ for it, its speed beside ripgrep's, is in t-lang's `BACKLOG.md` and
   follow; build it with `--release` first.
 - CI pins a `t` release (`t-version` + `t-sha256` in .github/workflows/t.yml,
   which calls forge's shared t-ci.yml); forge bumps it after each t-lang
-  release. t-libs is a git dependency pinned by `rev` in `t.toml`.
+  release. t-libs' `regex` and `memchr` are git dependencies, pinned by the
+  same `rev` in `t.toml`.
 - `FRICTION.md` is the friction log: label entries gap / by design / unsure
   / works / bug, with the code that hit them. It's evidence for t-lang
   steps, planned in t-lang, not here. Don't change t-lang from here.
