@@ -14,8 +14,8 @@ The log is evidence for t-lang's plans, not a design for them.
 
 Written against `t` 0.144.0, the first with directories, metadata and an exit
 status from `main` (t-lang step 136), and t-libs' `regex` (t-libs#155): the
-owner's test of whether T is ready for a real program (t-lang's
-`backlog/grep.md`).
+owner's test of whether T is ready for a real program (a grep of T's, on
+t-lang's backlog).
 
 ## Nothing panics, and little was said for it — works
 
@@ -142,10 +142,32 @@ comes once a program needs to: this is the first that might.
 - **A parameter named as a function** — by design, as in Rust: `fn
   glob(glob: &[u8], ..)` can't call itself.
 
-## Speed — for step 4
+## Speed — gap, `regex`'s more than T's
 
-Built with `--release`, `-c 'fn [a-z_]+\('` of t-lang's tree (4,079 files)
-takes 0.38 s on one thread, where ripgrep takes 0.07; 0.08 s on 8 or 12,
-against 0.02; and 0.23 s on 64, where the threads spin more than they
-search. Most of it is the Pike VM on every line. t-lang's `backlog/grep.md`
-step 4 times it properly.
+Timed beside ripgrep and GNU grep (the README's "Speed", by
+`bench/run.py`): on one thread, 6 to 22 times ripgrep's time on t-lang's
+tree and 27 to 115 on Linux's, every line the same. Where it goes:
+
+- Nearly all of it is `regex`'s Pike VM, which adds a thread at every byte
+  and steps them all: 28 million `List::push`es for 14 MB. Reading the files
+  and splitting them into lines is 0.03 s of t-lang's 0.35.
+- The same VM, ported to Rust line for line, takes 11 ns a byte; here it
+  takes 22 to 25. `List::push` and `Threads::add` stay calls in T's C, and
+  clang told to inline more takes 0.35 s to 0.26.
+- ripgrep skips to a literal and searches a buffer of lines at once. A skip
+  to the byte a match starts with, 15 lines in a copy of `regex`'s `vm.t`,
+  checked as written and took t-lang's tree from 0.37 s to 0.06, against
+  ripgrep's 0.036, and Linux's from 36 s to 4.8, against 0.85: what's left
+  there is a search started at each of its 39.6 million lines, about 75 ns
+  each.
+- Twelve threads take its time down 5 times on t-lang's tree, 11 on Linux's,
+  with little spinning: 38.6 s of CPU where one thread took 36.6. But an
+  alternation, whose lists of threads grow longer, goes only 4 times as
+  fast on 12, using 3 times the CPU: glibc's `malloc`, which T's compiled
+  programs call, puts the threads to sleep on its locks, 6 to 10 s in the
+  kernel for `drivers/net` where one thread spends 0.05. With mimalloc
+  preloaded it spends 0.05 s there. `regex` makes those lists anew at every
+  search, every line, as its `Cache` can't keep them ("A list's refinement,
+  once it's empty" in t-libs' log).
+
+What's next is t-lang's `backlog/regex-speed.md`.
