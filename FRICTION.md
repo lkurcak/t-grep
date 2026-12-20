@@ -35,7 +35,8 @@ glob and an argument is proved. What it took:
 - Counts that can't overflow in practice, a file's line numbers and the
   walk's indices, are `saturating_add`, and `m.end + 1` of a match at a
   line's end is a `break` instead: "a slice's length and one more" of
-  t-libs' log, again.
+  t-libs' log, again. Since t 0.145.0 a length is at most the greatest
+  `isize`, so one more than it fits.
 
 ## Threads on a shared queue — works
 
@@ -71,7 +72,9 @@ use it there. The threads and the walk went into a function of their own,
 And the note named the wrong value: `{for}` is dropped here (the `for h in
 handles`), and, with `handles.free_with(..)` instead, `printer` is dropped
 here, at the end of `main`. Cut down to `Walk`, `shared` and `into_n`, it
-names `walk`, as it should — **bug**, in the note.
+names `walk`, as it should — **bug**, in the note, fixed in t 0.145.0
+(step 137): it names a value dropped after the move that may hold the
+reference, `walk`.
 
 ## No way to wait but spinning — unsure
 
@@ -115,27 +118,30 @@ comment with a `πa` in it, and nothing else differs (`-i`, `-v`, `-c`, `-l`,
 
 ## A name that isn't UTF-8 — by design (t-lang step 136, D3)
 
-A directory's entry whose name isn't UTF-8 is an `InvalidData` error in its
-place, which tgrep says, `tgrep: DIR: stream did not contain valid UTF-8`,
-and ends with 2. ripgrep searches the file. A path of bytes, to open it,
+A directory's entry whose name isn't UTF-8 is an `InvalidFilename` error in
+its place (`InvalidData` before t 0.145.0), which tgrep says, `tgrep: DIR:
+invalid file name`, and ends with 2. ripgrep searches the file. A path of bytes, to open it,
 comes once a program needs to: this is the first that might.
 
 ## Small things
 
-- **`s.last()?` says nothing of `s.len()`** — gap. `ignore.t`'s `last`
-  needs `s.len() - 1`, which `s.last()` being `Some` doesn't prove: it
-  asks `s.len() == 0` first, and takes `tail[0]` of `split_at`.
+- **`s.last()?` says nothing of `s.len()`** — gap, fixed in t 0.145.0.
+  `ignore.t`'s `last` needs `s.len() - 1`, which `s.last()` being `Some`
+  didn't prove: it asks `s.len() == 0` first, and takes `tail[0]` of
+  `split_at`. Now `first` and `last` say `r.is_some() == (self.len() >
+  0)`.
 - **No slice patterns** — gap. `match c.paths.as_slice() { [path] => .. }`
   is "a pattern for an array of 1"; it's `(c.paths.len(),
   c.paths.first())`.
-- **`Chars` has no `as_str`** — gap. `-j4` wants what's after the `j`;
-  the short options are read as bytes, with `str::get` for the value.
+- **`Chars` has no `as_str`** — gap, fixed in t 0.145.0. `-j4` wants
+  what's after the `j`; the short options are read as bytes, with
+  `str::get` for the value.
 - **`b"abc"` is a `&[u8]`, not a `&[u8; 3]`** — unsure. `*b"abcdef"` to
   get an array to change in a test is "a slice can only be behind a
   reference"; it's `List::from_slice`.
-- **`loop invariant a, b`** — unsure. Two invariants are `invariant a
-  invariant b`, as the reference says; the comma is "expected `{`, found
-  `,`", which doesn't say so. `ensures` takes a comma.
+- **`loop invariant a, b`** — unsure, taken in t 0.145.0. Two invariants
+  were `invariant a invariant b`, as the reference says; the comma was
+  "expected `{`, found `,`", which didn't say so. `ensures` takes a comma.
 - **An `ensures` for `Ok` alone** — unsure. `make_room` makes room or
   gives back an `Err`, and its `ensures self.buf.len() > end - start` has
   to hold on the `Err` too, which it can't: the caller checks again, at
