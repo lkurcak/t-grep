@@ -67,7 +67,7 @@ fn main(os: std::Os) -> ExitCode with alloc {
     };
     let threads = os.threads;
     // As many threads as the machine runs at once, up to 12, as ripgrep's
-    // are: more spin, waiting for the walk, more than they search.
+    // are: more have little to do but wait for the walk.
     let n = match c.threads {
         Some(n) => n,
         None => {

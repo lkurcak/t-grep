@@ -76,7 +76,23 @@ names `walk`, as it should — **bug**, in the note, fixed in t 0.145.0
 (step 137): it names a value dropped after the move that may hold the
 reference, `walk`.
 
-## No way to wait but spinning — unsure
+## No way to wait but spinning — gap (fixed in t 0.149.0)
+
+**Fixed in t 0.149.0** (t-lang step 141): `core::sync::Condvar`, whose
+`wait` calls a closure until it finds what it wants in a mutex, and a
+`Mutex` that sleeps. `take` is one line of it, and what was there to get
+right by hand is gone: a count of the queue beside it, and reading `walked`
+before the look. In 92,000 files of Rust's crates, `-c PM_RESUME`:
+
+| threads | spinning | asleep |
+|---:|---:|---:|
+| 1 | 1.25 s, 1.3 s of CPU | 1.25, 1.2 |
+| 12 | 0.37, 4.4 | 0.40, 2.1 |
+| 48 | 0.65, 31.1 | 0.44, 2.6 |
+
+Interpreted, it's no quicker, so the spinning wasn't what made twelve
+threads slower there than one: `apple tests/tree` takes 9.2 s on twelve and
+5.4 on one.
 
 A thread that finds the queue empty, with the walk still going, calls
 `core::sync::spin()` and looks again: core has no condition variable, and
@@ -173,7 +189,8 @@ tree on one thread, and takes 3.5, where ripgrep takes 3.4 and GNU grep
   with vector instructions. Looking for two places at once, eight bytes at
   a time, was tried and was slower.
 - Twelve threads take two and a half times one thread's CPU for a literal,
-  2.5 s where one takes 0.97, spinning as they wait ("No way to wait but
+  2.5 s where one takes 0.97, spinning as they wait. Since t 0.149.0 they
+  sleep, and in Rust's crates it's 1.7 times ("No way to wait but
   spinning"). A search no longer makes the VM's lists at each line, which
   put glibc's `malloc` to sleep on its locks: the alternation spent 6 to 10
   s in the kernel in `drivers/net` on 12 threads, and now runs no VM.
