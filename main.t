@@ -49,8 +49,8 @@ fn main(os: std::Os) -> ExitCode with alloc {
         When::Never => false,
     };
     // A path before each line, but for one file.
-    let paths = match (c.paths.len(), c.paths.first()) {
-        (1, Some(path)) => match fs.metadata(path) {
+    let paths = match c.paths.as_slice() {
+        [path] => match fs.metadata(path) {
             Ok(m) => m.kind == Kind::Dir,
             Err(_) => false,
         },

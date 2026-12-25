@@ -146,9 +146,9 @@ comes once a program needs to: this is the first that might.
   didn't prove: it asks `s.len() == 0` first, and takes `tail[0]` of
   `split_at`. Now `first` and `last` say `r.is_some() == (self.len() >
   0)`.
-- **No slice patterns** — gap. `match c.paths.as_slice() { [path] => .. }`
-  is "a pattern for an array of 1"; it's `(c.paths.len(),
-  c.paths.first())`.
+- **No slice patterns** — gap, fixed in t 0.151.0. `match
+  c.paths.as_slice() { [path] => .. }` was "a pattern for an array of 1",
+  so it was `(c.paths.len(), c.paths.first())`.
 - **`Chars` has no `as_str`** — gap, fixed in t 0.145.0. `-j4` wants
   what's after the `j`; the short options are read as bytes, with
   `str::get` for the value.
