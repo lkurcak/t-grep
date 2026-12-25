@@ -79,11 +79,10 @@ fn line<'a>(text: &'a [u8]) -> (&'a [u8], &'a [u8]) with {} {
     for (i, b) in text.iter().enumerate() {
         if *b == b'\n' {
             let Some((head, tail)) = text.split_at(i) else { break };
-            let tail = match first(tail) {
-                Some((_, after)) => after,
-                None => tail,
+            return match tail {
+                [_, after @ ..] => (trim_cr(head), after),
+                [] => (trim_cr(head), tail),
             };
-            return (trim_cr(head), tail);
         }
     }
     (trim_cr(text), core::slice::empty())
@@ -91,8 +90,8 @@ fn line<'a>(text: &'a [u8]) -> (&'a [u8], &'a [u8]) with {} {
 
 /// `s` without a `\r` at its end.
 fn trim_cr<'a>(s: &'a [u8]) -> &'a [u8] with {} {
-    match last(s) {
-        Some((init, b'\r')) => init,
+    match s {
+        [init @ .., b'\r'] => init,
         _ => s,
     }
 }
@@ -101,22 +100,21 @@ fn trim_cr<'a>(s: &'a [u8]) -> &'a [u8] with {} {
 fn rule(line: &[u8]) -> Option<Rule> with alloc {
     let mut glob = trim_spaces(line);
     let mut negated = false;
-    match first(glob) {
-        None => return None,
-        Some((b'#', _)) => return None,
-        Some((b'!', rest)) => {
+    match glob {
+        [] | [b'#', ..] => return None,
+        [b'!', rest @ ..] => {
             negated = true;
             glob = rest;
         },
         _ => {},
     }
     let mut dirs = false;
-    if let Some((init, b'/')) = last(glob) {
+    if let [init @ .., b'/'] = glob {
         dirs = true;
         glob = init;
     }
     let mut anchored = false;
-    if let Some((b'/', rest)) = first(glob) {
+    if let [b'/', rest @ ..] = glob {
         anchored = true;
         glob = rest;
     }
@@ -132,8 +130,8 @@ fn rule(line: &[u8]) -> Option<Rule> with alloc {
 /// `line` without the spaces at its end, but one a `\` keeps.
 fn trim_spaces<'a>(line: &'a [u8]) -> &'a [u8] with {} {
     let mut s = line;
-    while let Some((init, b' ')) = last(s) {
-        if let Some((_, b'\\')) = last(init) {
+    while let [init @ .., b' '] = s {
+        if let [.., b'\\'] = init {
             return s;
         }
         s = init;
@@ -141,75 +139,49 @@ fn trim_spaces<'a>(line: &'a [u8]) -> &'a [u8] with {} {
     s
 }
 
-/// The first byte of `s`, and the rest, if it has one.
-pub fn first<'a>(s: &'a [u8]) -> Option<(u8, &'a [u8])> with {} {
-    let b = *s.first()?;
-    let (_, rest) = s.split_at(1)?;
-    Some((b, rest))
-}
-
-/// All of `s` but its last byte, and that byte, if it has one.
-pub fn last<'a>(s: &'a [u8]) -> Option<(&'a [u8], u8)> with {} {
-    if s.len() == 0 {
-        return None;
-    }
-    let (init, tail) = s.split_at(s.len() - 1)?;
-    Some((init, tail[0]))
-}
-
 /// Whether `pattern` matches all of `s`: `start` if it's at the start of `s`
 /// or just after a `/`, where `**` is any directories.
 fn glob(pattern: &[u8], s: &[u8], start: bool) -> bool with {} {
-    let Some((g, rest)) = first(pattern) else { return s.is_empty() };
-    match g {
-        b'*' => {
-            if start {
-                if let Some((b'*', after)) = first(rest) {
-                    match first(after) {
-                        // `x/**`: everything in `x`.
-                        None => return true,
-                        // `**/x`: `x` in any directory, or in none.
-                        Some((b'/', inner)) => return any_depth(inner, s),
-                        _ => {},
-                    }
-                }
-            }
-            // Any bytes but `/`.
+    match pattern {
+        [] => s.is_empty(),
+        // `x/**`: everything in `x`.
+        [b'*', b'*'] if start => true,
+        // `**/x`: `x` in any directory, or in none.
+        [b'*', b'*', b'/', inner @ ..] if start => any_depth(inner, s),
+        // Any bytes but `/`.
+        [b'*', rest @ ..] => {
             let mut s = s;
             loop {
                 if glob(rest, s, false) {
                     return true;
                 }
-                match first(s) {
-                    Some((b, tail)) if b != b'/' => s = tail,
+                match s {
+                    [b, tail @ ..] if *b != b'/' => s = tail,
                     _ => return false,
                 }
             }
         },
-        b'?' => match first(s) {
-            Some((b, tail)) if b != b'/' => glob(rest, tail, false),
+        [b'?', rest @ ..] => match s {
+            [b, tail @ ..] if *b != b'/' => glob(rest, tail, false),
             _ => false,
         },
-        b'[' => match class(rest) {
-            Some((class, after)) => match first(s) {
-                Some((b, tail)) if b != b'/' && in_class(class, b) => glob(after, tail, false),
+        [b'[', rest @ ..] => match class(rest) {
+            Some((class, after)) => match s {
+                [b, tail @ ..] if *b != b'/' && in_class(class, *b) => glob(after, tail, false),
                 _ => false,
             },
             // A `[` with no `]` stands for itself.
             None => literal(b'[', rest, s),
         },
-        b'\\' => match first(rest) {
-            Some((e, after)) => literal(e, after, s),
-            None => literal(b'\\', rest, s),
-        },
-        _ => literal(g, rest, s),
+        // Any other byte stands for itself, as one after a `\` does.
+        [b'\\', b, rest @ ..] | [b, rest @ ..] => literal(*b, rest, s),
     }
 }
 
 /// Whether `s` starts with `b`, and `rest` matches what's after it.
 fn literal(b: u8, rest: &[u8], s: &[u8]) -> bool with {} {
-    match first(s) {
-        Some((c, tail)) if c == b => glob(rest, tail, b == b'/'),
+    match s {
+        [c, tail @ ..] if *c == b => glob(rest, tail, b == b'/'),
         _ => false,
     }
 }
@@ -224,13 +196,13 @@ fn any_depth(inner: &[u8], s: &[u8]) -> bool with {} {
         }
         // On to just after the next `/`.
         loop {
-            match first(s) {
-                Some((b'/', tail)) => {
+            match s {
+                [b'/', tail @ ..] => {
                     s = tail;
                     break;
                 },
-                Some((_, tail)) => s = tail,
-                None => return false,
+                [_, tail @ ..] => s = tail,
+                [] => return false,
             }
         }
     }
@@ -248,8 +220,7 @@ fn class<'a>(glob: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> with {} {
         } else if *b == b'\\' {
             escaped = true;
         } else if *b == b']' && j > i {
-            let (class, rest) = glob.split_at(j)?;
-            let (_, after) = first(rest)?;
+            let (class, [_, after @ ..]) = glob.split_at(j)? else { return None };
             return Some((class, after));
         } else if j == i && (*b == b'!' || *b == b'^') {
             // A `]` just after a `!` is one of its bytes too.
@@ -261,20 +232,17 @@ fn class<'a>(glob: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> with {} {
 
 /// Whether `b` is in `class`, what's between a `[` and its `]`.
 fn in_class(class: &[u8], b: u8) -> bool with {} {
-    let (negated, mut rest) = match first(class) {
-        Some((b'!', rest)) => (true, rest),
-        Some((b'^', rest)) => (true, rest),
+    let (negated, mut rest) = match class {
+        [b'!' | b'^', rest @ ..] => (true, rest),
         _ => (false, class),
     };
     let mut found = false;
     while let Some((lo, after)) = escaped(rest) {
         rest = after;
         let mut hi = lo;
-        if let Some((b'-', range)) = first(rest) {
-            if let Some((h, after)) = escaped(range) {
-                hi = h;
-                rest = after;
-            }
+        if let [b'-', range @ ..] = rest && let Some((h, after)) = escaped(range) {
+            hi = h;
+            rest = after;
         }
         if lo <= b && b <= hi {
             found = true;
@@ -285,12 +253,9 @@ fn in_class(class: &[u8], b: u8) -> bool with {} {
 
 /// The first byte of `s`, or the one after a `\` there, and the rest.
 fn escaped<'a>(s: &'a [u8]) -> Option<(u8, &'a [u8])> with {} {
-    match first(s) {
-        Some((b'\\', rest)) => match first(rest) {
-            Some(e) => Some(e),
-            None => Some((b'\\', rest)),
-        },
-        other => other,
+    match s {
+        [b'\\', b, rest @ ..] | [b, rest @ ..] => Some((*b, rest)),
+        [] => None,
     }
 }
 
