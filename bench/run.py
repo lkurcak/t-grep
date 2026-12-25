@@ -14,8 +14,8 @@ output goes to a pipe: both grep and ripgrep stop at the first match when
 it's /dev/null. Prints each one's best and median wall time and its median
 CPU time, and whether what it printed is what ripgrep did, sorted.
 
-t-lang's tree and Linux's are what t-lang's `backlog/grep.md` timed:
-`git archive` of t-lang's main, and linux-6.12.tar.xz from kernel.org.
+The README's tables time two trees: t-lang's, a `git archive` of its main,
+and Linux's, linux-6.12.tar.xz from kernel.org.
 """
 import argparse, os, resource, statistics, subprocess, sys, time
 
