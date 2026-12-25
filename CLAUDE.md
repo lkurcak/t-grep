@@ -1,6 +1,6 @@
 # t-grep
 
-`tgrep`, a grep of T's, written in T, the language at `~/repos/tooling/t-lang`
+`tgrep`, a grep of T's, written in T, the language at `~/repos/t-lang`
 (GitHub: lkurcak/t-lang): the owner's test of whether T is ready for a real
 program, after coreutils-like ones and t-aoc26 (a grep of T's, on t-lang's
 backlog).
@@ -34,8 +34,10 @@ here.
   -f`.
 - Where it differs from ripgrep is the README's "Where it isn't ripgrep":
   keep it true. To compare, run both on a tree with `rg --no-heading
-  --color never ARGS < /dev/null` (ripgrep reads its input when it isn't a
-  terminal) and compare the lines sorted.
+  --color never --no-require-git ARGS < /dev/null` and compare the lines
+  sorted. ripgrep reads its input when it isn't a terminal, and without
+  `--no-require-git` no `.gitignore` outside a git repository, as in
+  `git archive`'s tree.
 - Its speed is the README's "Speed": `bench/run.py` times it beside ripgrep
   and GNU grep on a tree, all three on the same files, and says whether each
   printed what ripgrep did. A change to how it searches, or a new `regex`,
