@@ -75,8 +75,10 @@ in. A pattern with none, as the last of each table, is run as `regex`'s
 lazy DFA, a look into a table for each byte: less than ripgrep's time on
 t-lang's tree and 1.04 times it on Linux's, where the Pike VM it ran before
 took 11 to 25. On twelve threads, Linux's tree takes it 1.1 to 1.8 times
-ripgrep's time, with up to 2.6 times the CPU of one thread: its threads
-wait for work by spinning.
+ripgrep's time, with up to 2.6 times the CPU of one thread, as its threads
+spun while they waited for work. Since `t` 0.149.0 they sleep: `-c
+PM_RESUME` in 92,000 files of Rust's crates takes twelve threads 2.1 s of
+CPU where it took 4.4, and one thread 1.2.
 
 Built with `--release` by `t` 0.144.0 (clang 18), beside ripgrep 14.1.0 and
 GNU grep 3.11, on a Threadripper PRO 3975WX, the files in memory: seconds,

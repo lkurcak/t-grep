@@ -8,7 +8,7 @@ use alloc::list::List;
 use alloc::map::Map;
 use alloc::string::String;
 use core::io::Write;
-use core::sync::{Atomic, Mutex, spin};
+use core::sync::{Atomic, Condvar, Mutex};
 use regex::Regex;
 use std::fs::Fs;
 use std::io::{Error, ErrorKind, Stderr, Stdout};
@@ -30,15 +30,27 @@ pub struct Found {
     pub error: Option<Error>,
 }
 
+/// The files to search: `walked` once there will be no more.
+#[derive(Discard, Send)]
+struct Queue { files: Deque<Job>, walked: bool }
+
+/// The next of `q`'s files, or that there will be none; `None` while one
+/// may come.
+fn next(q: &mut Queue) -> Option<Option<Job>> {
+    match q.files.pop_front() {
+        None if !q.walked => None,
+        job => Some(job),
+    }
+}
+
 /// What the threads share.
 #[derive(Discard, Sync)]
 pub struct Shared {
-    /// The files to search, in the order the walk found them.
-    jobs: Mutex<Deque<Job>>,
-    /// How many are in `jobs`: a thread can look without the lock.
-    left: Atomic<usize>,
-    /// Whether the walk is over, so that no more come.
-    walked: Atomic<bool>,
+    /// The files to search, in the order the walk found them, and whether
+    /// it's over, so that no more come.
+    jobs: Mutex<Queue>,
+    /// Where a thread waits for a file, or for the walk to be over.
+    more: Condvar,
     /// Whether to stop: what's printed goes nowhere now.
     stop: Atomic<bool>,
     printer: Mutex<Printer>,
@@ -48,9 +60,8 @@ impl Shared {
     /// What the threads share, printing with `printer`.
     pub fn new(printer: Printer) -> Shared {
         Shared {
-            jobs: Mutex::new(Deque::new()),
-            left: Atomic::new(0),
-            walked: Atomic::new(false),
+            jobs: Mutex::new(Queue { files: Deque::new(), walked: false }),
+            more: Condvar::new(),
             stop: Atomic::new(false),
             printer: Mutex::new(printer),
         }
@@ -58,14 +69,15 @@ impl Shared {
 
     /// Puts `job` in the queue.
     pub fn give(&self, job: Job) with alloc {
-        self.jobs.lock(|q| {
-            q.push_back(job);
-            let _ = self.left.fetch_add(1);
-        });
+        self.jobs.lock(|q| q.files.push_back(job));
+        self.more.wake_one();
     }
 
     /// Says the walk is over.
-    pub fn walked(&self) { self.walked.store(true) }
+    pub fn walked(&self) {
+        self.jobs.lock(|q| q.walked = true);
+        self.more.wake_all();
+    }
 
     /// Whether to stop.
     pub fn stopped(&self) -> bool { self.stop.load() }
@@ -79,49 +91,26 @@ impl Shared {
 
     /// The printer, once the threads are done.
     pub fn into_printer(self) -> Printer {
-        let Shared { jobs, left: _, walked: _, stop: _, printer } = self;
+        let Shared { jobs, more: _, stop: _, printer } = self;
         let _ = jobs;
         printer.into_inner()
     }
 
-    /// The next file to search, if there's one now.
-    fn take(&self) -> Option<Job> {
-        if self.left.load() == 0 {
-            return None;
-        }
-        self.jobs.lock(|q| {
-            let job = q.pop_front();
-            if job.is_some() {
-                let _ = self.left.fetch_sub(1);
-            }
-            job
-        })
-    }
+    /// The next file to search, once there's one: `None` if there will be
+    /// no more.
+    fn take(&self) -> Option<Job> { self.more.wait(&self.jobs, next) }
 }
 
 /// Searches the files in the queue, until the walk is over and there are
 /// none left.
 pub fn work(shared: &Shared, fs: &Fs, re: &Regex, how: How) with alloc {
     let mut searcher = Searcher::new();
-    loop {
-        // Read before the queue is looked at: if the walk was over then,
-        // an empty queue stays empty.
-        let walked = shared.walked.load();
+    while let Some(job) = shared.take() {
         if shared.stopped() {
             return;
         }
-        match shared.take() {
-            Some(job) => {
-                let found = search(&mut searcher, fs, re, how, job);
-                shared.put(found);
-            },
-            None => {
-                if walked {
-                    return;
-                }
-                spin();
-            },
-        }
+        let found = search(&mut searcher, fs, re, how, job);
+        shared.put(found);
     }
 }
 
